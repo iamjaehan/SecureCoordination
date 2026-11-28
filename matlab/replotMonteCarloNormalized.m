@@ -65,5 +65,7 @@ ylabel('system cost / oracle-robust cost  (same trial & behavior)');
 title(sprintf('Monte Carlo (%d trials): cost normalized by oracle-robust, per trial per behavior', nTrials));
 ylim([0.6 10]);
 
-exportgraphics(fig3, fullfile(here, 'monteCarloNormalizedBoxplot.png'));
-exportgraphics(fig3, fullfile(here, 'monteCarloNormalizedBoxplot.pdf'), 'ContentType', 'vector');
+outDir = fullfile(here, 'for_paper');   % paper figures live here, overwritten on rerun
+if ~exist(outDir, 'dir'), mkdir(outDir); end
+exportgraphics(fig3, fullfile(outDir, 'exactBoxplot.png'));
+exportgraphics(fig3, fullfile(outDir, 'exactBoxplot.pdf'), 'ContentType', 'vector');
