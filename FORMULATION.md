@@ -1,6 +1,6 @@
 # Formulation of the main experiment
 
-This file specifies the Monte Carlo experiment behind `matlab/for_paper/noisyBoxplot` and `noisyScatter` precisely enough to reimplement it from scratch. The reference implementation is `matlab/runMonteCarloScenarioNoisy.m`; the figures are redrawn from its saved results by `matlab/plotPaperFigures.m`.
+This file specifies the Monte Carlo experiment behind `matlab/for_paper/nrWithoutRadar/noisyBoxplot` and `noisyScatter` (the same figures with radar screening for every coordinator, `detectNonRobust = true`, are in `matlab/for_paper/nrWithRadar/`) precisely enough to reimplement it from scratch. The reference implementation is `matlab/runMonteCarloScenarioNoisy.m`; the figures are redrawn from its saved results by `matlab/plotPaperFigures.m`.
 
 ## 1. Notation
 

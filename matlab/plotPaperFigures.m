@@ -8,7 +8,8 @@
 %     - y-limits from the data, so no point is clipped
 %
 %   Sources -> outputs (for_paper/):
-%     monteCarloScenarioNoisyResults.mat    -> noisyBoxplot, noisyScatter
+%     monteCarloScenarioNoisyResults.mat         -> nrWithoutRadar/noisy{Boxplot,Scatter,Gini}
+%     monteCarloScenarioNoisyNRscreenResults.mat -> nrWithRadar/noisy{Boxplot,Scatter,Gini}
 %     monteCarloScenarioResults.mat         -> exactBoxplot
 %     monteCarloScenarioEpsAllocResults.mat -> epsAllocBoxplot, epsAllocScatter
 %
@@ -45,7 +46,8 @@ set(groot, 'defaultAxesTickLabelInterpreter', 'latex');
 set(groot, 'defaultLegendInterpreter', 'latex');
 
 jobs = {
-    'monteCarloScenarioNoisyResults.mat',    'noisyBoxplot',    'noisyScatter'
+    'monteCarloScenarioNoisyResults.mat',         'nrWithoutRadar/noisyBoxplot', 'nrWithoutRadar/noisyScatter'   % non-robust uses no radar screening
+    'monteCarloScenarioNoisyNRscreenResults.mat', 'nrWithRadar/noisyBoxplot',    'nrWithRadar/noisyScatter'      % radar screening for every coordinator
     'monteCarloScenarioResults.mat',         'exactBoxplot',    ''
     'monteCarloScenarioEpsAllocResults.mat', 'epsAllocBoxplot', 'epsAllocScatter'
     };
@@ -58,8 +60,27 @@ for j = 1:size(jobs,1)
         continue
     end
     S = load(f);
+    for k = 2:3   % subfolder of each output
+        if ~isempty(jobs{j,k}), d = fileparts(fullfile(outDir, jobs{j,k})); if ~exist(d, 'dir'), mkdir(d); end, end
+    end
+    fiveWay = strcmp(jobs{j,1}, 'monteCarloScenarioNoisyNRscreenResults.mat');
+    if fiveWay
+        % 5 coordinators: the three robust ones (identical in both runs), non-robust
+        % WITHOUT radar screening (baseline, from the main run), non-robust WITH it
+        O = load(fullfile(here, 'monteCarloScenarioNoisyResults.mat'));
+        S.sysCost = cat(2, S.sysCost(:,1:3,:), O.sysCost(:,4,:), S.sysCost(:,4,:));
+        S.vehCost = cat(3, S.vehCost(:,:,1:3,:), O.vehCost(:,:,4,:), S.vehCost(:,:,4,:));
+        S.lambdas = [S.lambdas(1:4), S.lambdas(4)];
+    end
     [names, shortNames] = coordLabels(S.lambdas);
-    if strcmp(jobs{j,1}, 'monteCarloScenarioNoisyResults.mat')   % noisy figures: Oracle -> Full confidence
+    if fiveWay
+        shortNames{4} = '\texttt{Non-robust}~(no radar)';
+        shortNames{5} = '\texttt{Non-robust}~(radar)';
+        for ci = 4:5
+            names{ci} = sprintf('%s, $\\|\\Delta\\lambda\\|=%.2f$', shortNames{ci}, norm(S.lambdas{ci} - S.lambdas{1}));
+        end
+    end
+    if startsWith(jobs{j,1}, 'monteCarloScenarioNoisy')   % noisy figures: Oracle -> Full confidence
         names      = strrep(names,      '\texttt{Oracle}', '\texttt{Full confidence}');
         shortNames = strrep(shortNames, '\texttt{Oracle}', '\texttt{Full confidence}');
     end
@@ -74,8 +95,8 @@ for j = 1:size(jobs,1)
         end
     end
     % fairness (Gini of per-vehicle costs) when per-vehicle costs are saved
-    if isfield(S, 'vehCost') && strcmp(jobs{j,1}, 'monteCarloScenarioNoisyResults.mat')
-        plotGiniBox(giniIndex(S.vehCost), names, S.behaviorNames, st, fullfile(outDir, 'noisyGini'));
+    if isfield(S, 'vehCost') && startsWith(jobs{j,1}, 'monteCarloScenarioNoisy')
+        plotGiniBox(giniIndex(S.vehCost), names, S.behaviorNames, st, fullfile(outDir, strrep(jobs{j,2}, 'Boxplot', 'Gini')));
     end
     fprintf('done: %s\n', jobs{j,1});
 end
@@ -84,11 +105,12 @@ end
 
 function [names, shortNames] = coordLabels(lambdas)
 %Method names in \texttt, plus ||Delta lambda|| relative to the oracle (1st).
-shortNames = {'\texttt{Oracle}', '\texttt{Imprecise-0.3}', '\texttt{Imprecise-0.6}', '\texttt{Non-robust}'};
+shortNames = {'\texttt{Oracle}', '\texttt{Imprecise-0.3}', '\texttt{Imprecise-0.6}', '\texttt{Non-robust}', '\texttt{Non-robust}'};
 names = cell(1, numel(lambdas));
 for ci = 1:numel(lambdas)
     names{ci} = sprintf('%s~($\\|\\Delta\\lambda\\|=%.2f$)', shortNames{ci}, norm(lambdas{ci} - lambdas{1}));
 end
+shortNames = shortNames(1:numel(lambdas));
 end
 
 function s = behaviorLabel(b)
@@ -121,6 +143,7 @@ fprintf('  %s: y in [%.3g, %.3g], %d of %d points outside\n', outBase, yLo, yHi,
     nnz(v < yLo | v > yHi), numel(v));
 
 xC = 1:nBeh; off = linspace(-0.3, 0.3, nCoord);
+bw = st.boxWidth * min(1, 4/nCoord);   % narrower boxes when more methods share a group
 colors = lines(nCoord);
 fig = newFigure(st.width, st.hBox);
 ax = axes(fig); hold(ax, 'on'); box(ax, 'on');
@@ -147,14 +170,14 @@ for pass = 1:4
                     scatter(ax, x + (rand(numel(vv),1)-0.5)*0.10, vv, st.dotSize, colors(ci,:), 'filled', ...
                         'MarkerFaceAlpha', st.dotAlpha, 'MarkerEdgeAlpha', st.dotAlpha, 'HandleVisibility', 'off');
                 case 2  % boxes
-                    if ci == base
-                        plot(ax, x + [-1 1]*st.boxWidth/2, [1 1], '-', 'Color', colors(ci,:), ...
+                    if ci == base || iqr(vv) < 1e-9   % a flat box renders outside the axes: draw a tick at the median instead
+                        plot(ax, x + [-1 1]*bw/2, median(vv)*[1 1], '-', 'Color', colors(ci,:), ...
                             'LineWidth', 2, 'HandleVisibility', 'off');
                         continue
                     end
                     boxchart(ax, repmat(x, numel(vv), 1), vv, 'BoxFaceColor', colors(ci,:), ...
                         'BoxEdgeColor', colors(ci,:), 'WhiskerLineColor', colors(ci,:), ...
-                        'BoxWidth', st.boxWidth, 'MarkerStyle', 'none', 'LineWidth', 1.2, ...
+                        'BoxWidth', bw, 'MarkerStyle', 'none', 'LineWidth', 1.2, ...
                         'BoxFaceAlpha', st.boxAlpha, 'HandleVisibility', 'off');
                 case 3  % ratio of mean costs, mean(J_c)/mean(J_base); a mean of
                         % per-trial ratios is dominated by the few trials whose
@@ -164,7 +187,7 @@ for pass = 1:4
                         'MarkerEdgeColor', 'k', 'LineWidth', 0.7, 'HandleVisibility', 'off');
                 case 4  % median line, red, frontmost (the baseline keeps its colored tick)
                     if ci == base, continue, end
-                    plot(ax, x + [-1 1]*st.boxWidth/2, median(vv)*[1 1], '-', 'Color', st.medianColor, ...
+                    plot(ax, x + [-1 1]*bw/2, median(vv)*[1 1], '-', 'Color', st.medianColor, ...
                         'LineWidth', 1.2, 'HandleVisibility', 'off');
             end
         end
@@ -215,6 +238,7 @@ function plotGiniBox(G, names, behaviorNames, st, outBase)
 %mean Gini; red line = median. For n vehicles G lies in [0, (n-1)/n].
 [~, nCoord, nBeh] = size(G);
 xC = 1:nBeh; off = linspace(-0.3, 0.3, nCoord);
+bw = st.boxWidth * min(1, 4/nCoord);   % narrower boxes when more methods share a group
 colors = lines(nCoord);
 fig = newFigure(st.width, st.hBox);
 ax = axes(fig); hold(ax, 'on'); box(ax, 'on');
@@ -235,13 +259,13 @@ for pass = 1:4
                 case 2
                     boxchart(ax, repmat(x, numel(vv), 1), vv, 'BoxFaceColor', colors(ci,:), ...
                         'BoxEdgeColor', colors(ci,:), 'WhiskerLineColor', colors(ci,:), ...
-                        'BoxWidth', st.boxWidth, 'MarkerStyle', 'none', 'LineWidth', 1.2, ...
+                        'BoxWidth', bw, 'MarkerStyle', 'none', 'LineWidth', 1.2, ...
                         'BoxFaceAlpha', st.boxAlpha, 'HandleVisibility', 'off');
                 case 3
                     plot(ax, x, mean(vv), 'd', 'MarkerSize', 3.8, 'MarkerFaceColor', 'w', ...
                         'MarkerEdgeColor', 'k', 'LineWidth', 0.7, 'HandleVisibility', 'off');
                 case 4
-                    plot(ax, x + [-1 1]*st.boxWidth/2, median(vv)*[1 1], '-', 'Color', st.medianColor, ...
+                    plot(ax, x + [-1 1]*bw/2, median(vv)*[1 1], '-', 'Color', st.medianColor, ...
                         'LineWidth', 1.2, 'HandleVisibility', 'off');
             end
         end
@@ -311,6 +335,7 @@ end
 linkaxes(ax, 'xy');
 xlabel(tl, '$\mathrm{std}(\tau)/\varepsilon$', 'Interpreter', 'latex', 'FontSize', st.label);
 lg = legend(ax(1), shortNames, 'FontSize', st.legend, 'Orientation', 'horizontal');
+if nCoord > 4, lg.NumColumns = 3; end
 lg.Layout.Tile = 'north';
 lg.ItemTokenSize = [12 8];
 exportgraphics(fig, [outBase '.png'], 'Resolution', 300);

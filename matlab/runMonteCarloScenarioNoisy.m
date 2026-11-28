@@ -31,9 +31,9 @@
 %   truthful, selfInterestedMyopic.m),
 %   random, honest. ownCost records the misreporting vehicles' own outcome.
 %
-%   Outputs (in for_paper/): noisyBoxplot.{png,pdf},
-%   noisyScatter.{png,pdf}; results in
-%   monteCarloScenarioNoisyResults.mat. The original files are untouched.
+%   Outputs (in for_paper/nrWithoutRadar or nrWithRadar, by detectNonRobust):
+%   noisyBoxplot.{png,pdf}, noisyScatter.{png,pdf}; results in
+%   monteCarloScenarioNoisyResults.mat or monteCarloScenarioNoisyNRscreenResults.mat. The original files are untouched.
 
 clear; clc;
 here   = fileparts(mfilename('fullpath'));
@@ -65,7 +65,13 @@ epsLow = 0.25; epsHigh = 1.25;
 nGrid  = 15;
 nTrials = 1000;
 z99 = 2.5758;                          % eps = 99% interval -> sigma = eps / z99
-detectNonRobust = false;               % non-robust = nominal problem (5): uses no surveillance, so no check
+detectNonRobust = false;               % false: non-robust uses no radar screening; true: radar screening for every coordinator
+if detectNonRobust
+    figSub = 'nrWithRadar';    resultsName = 'monteCarloScenarioNoisyNRscreenResults.mat';
+else
+    figSub = 'nrWithoutRadar'; resultsName = 'monteCarloScenarioNoisyResults.mat';
+end
+if ~exist(fullfile(outDir, figSub), 'dir'), mkdir(fullfile(outDir, figSub)); end
 
 xiStream = RandStream('mt19937ar', 'Seed', 2026);
 xiUnit   = randn(xiStream, N, nTrials); % standard normal, scaled by sigma per trial
@@ -139,7 +145,7 @@ end
 fprintf('Total time: %.1f sec\n', toc(t0));
 fprintf('xi outside +-eps: %d of %d draws (%.2f%%, expected ~1%%)\n', outside, N*nTrials, 100*outside/(N*nTrials));
 
-save(fullfile(here, 'monteCarloScenarioNoisyResults.mat'), ...
+save(fullfile(here, resultsName), ...
     'sysCost', 'ownCost', 'vehCost', 'nCaught', 'nLied', 'nFalseAlarm', 'detectNonRobust', 'ratio', 'epsAll', 'tauAll', 'coordNames', 'behaviorNames', 'lambdas', 'M', 'sMin', ...
     'tauLow', 'tauHigh', 'epsLow', 'epsHigh', 'nTrials', 'nGrid', 'z99');
 
@@ -204,8 +210,8 @@ xlim([0.5 nBeh+0.5]); ylim([0.6 10]);
 legend(boxHandles, coordNames, 'Location', 'northeast', 'Interpreter', 'tex');
 ylabel('system cost / oracle-robust cost  (same trial & behavior)');
 title(sprintf('Monte Carlo, noisy surveillance (%d trials): cost normalized by oracle-robust', nTrials));
-exportgraphics(fig1, fullfile(outDir, 'noisyBoxplot.png'));
-exportgraphics(fig1, fullfile(outDir, 'noisyBoxplot.pdf'), 'ContentType', 'vector');
+exportgraphics(fig1, fullfile(outDir, figSub, 'noisyBoxplot.png'));
+exportgraphics(fig1, fullfile(outDir, figSub, 'noisyBoxplot.pdf'), 'ContentType', 'vector');
 
 % ---- scatter vs. ratio (same layout as runMonteCarloScenario.m Figure 2) ----
 shortNames = regexprep(coordNames, '\s*\(\|\|\\Delta\\lambda\|\|=[0-9.]+\)', '');
@@ -223,5 +229,5 @@ end
 linkaxes(ax, 'xy');
 legend(ax(1), shortNames, 'Location', 'northeast');
 sgtitle(sprintf('Noisy surveillance: system cost vs. arrival spread / surveillance resolution (%d trials)', nTrials));
-exportgraphics(fig2, fullfile(outDir, 'noisyScatter.png'));
-exportgraphics(fig2, fullfile(outDir, 'noisyScatter.pdf'), 'ContentType', 'vector');
+exportgraphics(fig2, fullfile(outDir, figSub, 'noisyScatter.png'));
+exportgraphics(fig2, fullfile(outDir, figSub, 'noisyScatter.pdf'), 'ContentType', 'vector');

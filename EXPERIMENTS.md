@@ -38,7 +38,7 @@ A vertiport coordinator assigns landing times from self-reported arrival times, 
 
 **Surveillance resolution.** We define the surveillance resolution as $\mathrm{std}(\tau)/\varepsilon$, the spread of arrivals measured in units of the surveillance error band. Large values mean surveillance is fine compared with the gaps between vehicles; small values mean it is coarse relative to congestion. Across trials it ranges from 0.55 to 15, with quartile edges 2.66, 3.59 and 5.40.
 
-## 3. Figures (`matlab/for_paper/`)
+## 3. Figures (`matlab/for_paper/`; the noisy-surveillance figures are in `nrWithoutRadar/`, where non-robust uses no radar screening, and `nrWithRadar/`, where every coordinator screens, with the same file names)
 
 | File | Content | Suggested caption note |
 |---|---|---|
