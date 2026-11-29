@@ -1,4 +1,4 @@
-function [deltaBest, CBest] = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid)
+function [deltaBest, CBest] = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode)
 %WORSTCASEORDEREDDELTANOISY Same as worstCaseOrderedDelta.m, but the
 %   coordinator sees a surveillance center tauTilde that differs from the
 %   true tau (passed in explicitly instead of tauTilde = tau).
@@ -22,6 +22,7 @@ function [deltaBest, CBest] = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, 
 %   it, which solveSchedule's QP guarantees is convex there); fmincon then
 %   polishes the grid optimum to convergence within that piece.
 
+if nargin < 8, orderMode = 'sorted'; end   % passed to reorderedSchedule
 tau      = tau(:);
 tauTilde = tauTilde(:);
 epsVec   = epsVec(:);
@@ -30,7 +31,7 @@ nM       = numel(M);
 
     function C = negObjective(deltaM)
         tauHat = tau; tauHat(M) = tau(M) + deltaM(:);
-        a = reorderedSchedule(tauHat, tauTilde, epsVec, lambda, sMin);
+        a = reorderedSchedule(tauHat, tauTilde, epsVec, lambda, sMin, orderMode);
         C = -trueCost(a, tau);
     end
 

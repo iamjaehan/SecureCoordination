@@ -1,6 +1,6 @@
 # Experiments and results
 
-This file summarizes the experimental setup and the results behind the paper figures in `matlab/for_paper/`, and how they should be read. The exact mathematical specification is in [FORMULATION.md](FORMULATION.md). All numbers below come from the main run (`matlab/monteCarloScenarioNoisyResults.mat`, 1000 trials).
+This file summarizes the experimental setup and the results behind the paper figures in `matlab/for_paper/`, and how they should be read. The exact mathematical specification is in [FORMULATION.md](FORMULATION.md). All numbers below come from the main run (`matlab/monteCarloScenarioNoisyResults.mat`, 1000 trials), except Section 4.8, which comes from the optimized-order variant (`matlab/monteCarloScenarioNoisyOrderOptResults.mat`, same 1000 scenarios).
 
 ## 1. Question
 
@@ -46,6 +46,9 @@ A vertiport coordinator assigns landing times from self-reported arrival times, 
 | `noisyScatter` | Raw system cost (not normalized) against $\mathrm{std}(\tau)/\varepsilon$, one panel per behavior, all four coordinators | Log x-axis; cost falls as arrivals spread out relative to the error band |
 | `exactBoxplot` | Same as `noisyBoxplot` but with exact surveillance ($\tilde\tau = \tau$), no detection | Robustness check |
 | `epsAllocBoxplot`, `epsAllocScatter` | Earlier experiment in which the coordinator also allocated $\varepsilon$ after receiving the reports | Not part of the main story (see Section 6) |
+| `nrWithoutRadarOrderOpt/noisy{Boxplot,Scatter,Gini}` | Same as `nrWithoutRadar/`, but the landing order is optimized with all-pairs separation ([FORMULATION.md](FORMULATION.md), Section 2.5b) | See Section 4.8 |
+| `nrWithoutRadarOrderOpt/edgeCase553_Imp03` | Timeline of trial 553 under the optimized order: malicious vs. truthful reporting, `Non-robust` vs. `Imprecise-0.3`. No report is flagged by screening, so the effect comes from the robust rule alone | The attack raises the non-robust cost from 9.81 to 22.08; under `Imprecise-0.3` it moves only from 10.01 to 10.41 |
+| `nrWithoutRadarOrderOpt/edgeCase271_{FC,Imp03}` | Alternatives: trial 271 with `Full confidence` (cost 7.52 under both behaviors) or `Imprecise-0.3` (one lie flagged by screening) | |
 
 All figures are redrawn from saved results by `matlab/plotPaperFigures.m`. Setting `st.baseIdx = 1` there normalizes by `Oracle` instead, which measures the cost of an imprecise $\lambda$ rather than the effect of robustness.
 
@@ -151,6 +154,42 @@ Raw system cost by quartile of resolution $\mathrm{std}(\tau)/\varepsilon$ (lowe
 | Imprecise-0.3 | 3.77 / 8.68 / 20.26 | 0.42 / 1.56 / 6.63 |
 | Imprecise-0.6 | 4.12 / 8.76 / 20.07 | 0.41 / 1.56 / 6.54 |
 
+### 4.8 Variant: optimized landing order (all-pairs separation)
+
+The landing order is optimized together with the landing times ([FORMULATION.md](FORMULATION.md), Section 2.5b); everything else is unchanged. `Non-robust` is identical to the main run in every trial (its optimal order is always the order sorted by the reports), so it remains the baseline.
+
+**Ratio of mean costs to non-robust** (main run → optimized order; the diamond in `noisyBoxplot`):
+
+| | Oracle | Imprecise-0.3 | Imprecise-0.6 |
+|---|---|---|---|
+| Malicious | 0.84 → **0.75** | 0.85 → **0.74** | 0.84 → **0.79** |
+| Self-interested | 1.00 → 0.97 | 0.99 → 0.95 | 0.98 → 0.95 |
+| Random | 1.01 → 1.02 | 0.99 → 0.99 | 1.00 → 1.00 |
+| Honest | 1.06 → 1.11 | 1.03 → 1.06 | 1.03 → 1.05 |
+
+Absolute means under the optimized order (malicious / self-interested / random / honest): oracle 6.11 / 6.11 / 6.11 / 6.11; imprecise-0.3 6.05 / 5.96 / 5.92 / 5.85; imprecise-0.6 6.43 / 5.97 / 5.99 / 5.80; non-robust unchanged (8.18 / 6.29 / 5.99 / 5.50).
+
+**Gain against loss** (same definitions as Section 4.2):
+
+| | Oracle | Imprecise-0.3 | Imprecise-0.6 |
+|---|---|---|---|
+| Mean saving under malicious | 2.07 | 2.13 | 1.76 |
+| Mean loss under honest | 0.61 | 0.34 | 0.30 |
+| Saving / loss | 3.4× | 6.2× | 5.9× |
+| Break-even attack rate $p^*$ | 23% | 14% | 15% |
+| Worst case over behaviors, mean (non-robust: 8.18) | 6.11 (−25%) | 6.07 (−26%) | 6.51 (−20%) |
+
+**Misreporting and detection** (2000 opportunities):
+
+| | Lies sent (self-interested) | Lies caught (malicious) |
+|---|---|---|
+| Oracle | 0 (main run: 397) | 1.4% |
+| Imprecise-0.3 | 1928 | 31% |
+| Imprecise-0.6 | 1999 | 32% |
+| Non-robust | 1789 | — |
+
+Under `Oracle`, malicious lies have no effect on the schedule, so which $\delta$ the attacker picks, and hence the share caught, is arbitrary.
+
 ## 5. Interpretation
 
 1. **Robustness pays off under attack.** Against malicious misreporting the robust coordinators cut the mean system cost by about 15% relative to the non-robust one, and roughly halve it in the 10% most affected scenarios.
@@ -163,12 +202,19 @@ Raw system cost by quartile of resolution $\mathrm{std}(\tau)/\varepsilon$ (lowe
 8. **There is a lower bound on cost that falls as resolution improves.** For every coordinator and behavior, the scatter shows a lower envelope: at low resolution (small $\mathrm{std}(\tau)/\varepsilon$), no scenario reaches a low cost. The separation constraints force delays that no schedule can avoid, and the 5th percentile is 2–5. As resolution grows, the envelope drops to about 0.7. Under attack, the robust coordinators keep this floor lower than the non-robust one, most clearly in the lowest-resolution quartile (2.88 vs. 5.02).
 9. **Higher surveillance resolution lowers cost overall.** Cost falls steadily with $\mathrm{std}(\tau)/\varepsilon$ in all four behaviors and for all four coordinators: the median drops by a factor of about 3 from the lowest to the highest resolution quartile (e.g. malicious, `Oracle`: 10.32 → 3.21; honest, `Non-robust`: 7.55 → 2.97). Better surveillance and robust coordination are complementary: higher resolution lowers the cost level and the floor, and robustness further cuts the damage of an attack at any resolution.
 10. **The conclusions hold with exact surveillance** (`exactBoxplot`). Adding surveillance error makes the trade-off sharper: under honest reporting the oracle is worse than non-robust in 997 of 1000 trials, against 573 with exact surveillance.
+11. **Optimizing the order makes robustness complete and sharpens the trade-off** (Section 4.8).
+    - With the order optimized, a distrusted vehicle can no longer move itself in the queue by misreporting.
+    - Under `Oracle` the reports of $\mathcal M$ then have no effect at all: the cost is the same under all four behaviors in every trial (6.11 on average), and self-interested vehicles never lie.
+    - The gain under attack grows (mean ratio 0.84 → 0.75; worst case over behaviors −25% instead of −14%).
+    - The price under truthful reporting also grows (1.06 → 1.11 for `Oracle`): a truthful report from $\mathcal M$ no longer helps to order that vehicle, which is now placed by the noisy surveillance alone.
+    - With soft trust (`Imprecise-0.3`), the saving under attack is still about 6 times the loss under truthful reporting.
 
 ## 6. Limitations and open items
 
-- **Detection and the robust rule are confounded.** The robust coordinators also run the detection check and the non-robust one does not, so the gains in Section 4 combine both. To separate them, rerun with `detectNonRobust = true` in `runMonteCarloScenarioNoisy.m` (about 7 minutes). **Not yet done.**
-- **Detection-unaware liars.** Liars choose $\delta$ without anticipating detection. A detection-aware attacker would be stronger.
-- **Robust placement, not robust ordering.** The order comes from the accepted reports, so an accepted misreport can still move a vehicle ahead in the queue.
+- **Detection and the robust rule are confounded.** The robust coordinators also run the detection check and the non-robust one does not, so the gains in Section 4 combine both. The run with radar screening for every coordinator (`detectNonRobust = true`) exists (`monteCarloScenarioNoisyNRscreenResults.mat`, figures in `nrWithRadar/`) but is not yet summarized in this file. The optimized-order variant (Section 4.8) has only been run without screening for non-robust.
+- **Detection-unaware liars.** Liars know $\tilde\tau$ (and therefore $\xi$) but choose $\delta$ without anticipating detection. A detection-aware attacker would be stronger.
+- **Robust placement, not robust ordering (main rule only).** In the main rule the order comes from the accepted reports, so an accepted misreport can still move a vehicle ahead in the queue. The optimized-order variant (Section 4.8) removes this.
+- **Approximate attacker.** The malicious $\delta$ comes from a grid search refined by `fmincon`, so the reported malicious costs are a lower bound on the true worst case.
 - **99% guarantee.** The rule hedges a band that the Gaussian error leaves 1% of the time.
 - **Myopic, not equilibrium.** Self-interested behavior is a myopic best response, not a Nash equilibrium. Best-response dynamics did not converge in about 10% of scenarios, which suggests that no pure-strategy equilibrium exists there (`selfInterestedNash.m`, `selfInterestedLearning.m`).
 - **Earlier $\varepsilon$-allocation experiment** (`epsAlloc*`). It chooses $\varepsilon$ after the reports arrive, while the attacker's bound stays fixed. This is inconsistent with the story that vehicles know $\varepsilon$ before they report. Treat it as exploratory. An allocation made before the reports, $\min_\varepsilon \max_\delta J(S_\varepsilon(\hat\tau(\delta)))$, is future work.
@@ -179,6 +225,13 @@ Raw system cost by quartile of resolution $\mathrm{std}(\tau)/\varepsilon$ (lowe
 % from matlab/
 runMonteCarloScenarioNoisy   % main run, ~7 min; writes monteCarloScenarioNoisyResults.mat
 plotPaperFigures             % redraws every figure in for_paper/ in paper style (seconds)
+
+% optimized-order variant (~17 min); writes monteCarloScenarioNoisyOrderOptResults.mat
+orderMode = 'optimal'; runMonteCarloScenarioNoisy
+jobFilter = 'OrderOpt'; plotPaperFigures                  % only the OrderOpt figures
+trial = 553; robIdx = 2; resultsFile = 'monteCarloScenarioNoisyOrderOptResults.mat'; makeEdgeCaseTimeline   % robIdx 2 = Imprecise-0.3
 ```
+
+`nTrials` can be set before `runMonteCarloScenarioNoisy` for a shorter run; trial $k$ uses the same draws for any `nTrials` $\ge k$.
 
 The run script also writes old-style figures. Always run `plotPaperFigures` afterwards.

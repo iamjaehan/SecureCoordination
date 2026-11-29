@@ -32,7 +32,10 @@ rows = {   % behavior, coordinator ('rb' = robust coordinator above, 'nr' = non-
 here   = fileparts(mfilename('fullpath'));
 
 S = load(fullfile(here, resultsFile));
-if S.detectNonRobust, outDir = fullfile(here, 'for_paper', 'nrWithRadar'); else, outDir = fullfile(here, 'for_paper', 'nrWithoutRadar'); end
+if S.detectNonRobust, sub = 'nrWithRadar'; else, sub = 'nrWithoutRadar'; end
+if isfield(S, 'orderMode'), om = S.orderMode; else, om = 'sorted'; end   % landing-order rule of the run
+if strcmp(om, 'optimal'), sub = [sub 'OrderOpt']; end
+outDir = fullfile(here, 'for_paper', sub);
 if ~exist(outDir, 'dir'), mkdir(outDir); end
 N = 5; M = S.M; sMin = S.sMin; nGrid = S.nGrid;
 xs = RandStream('mt19937ar', 'Seed', 2026);
@@ -43,8 +46,8 @@ lam.rb = S.lambdas{robIdx}; lam.nr = S.lambdas{4};
 col.rb = robIdx; col.nr = 4;
 
 % ---- compute every lane ----
-dMal.rb = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.rb, M, nGrid);
-dMal.nr = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.nr, M, nGrid);
+dMal.rb = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.rb, M, nGrid, om);
+dMal.nr = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.nr, M, nGrid, om);
 nR = size(rows,1); A = zeros(N, nR); J = zeros(1, nR);
 for r = 1:nR
     c = rows{r,2}; l = lam.(c);
@@ -52,7 +55,7 @@ for r = 1:nR
     th = tau; th(M) = tau(M) + d;
     if any(l < 1) || S.detectNonRobust, fl = abs(th - tt) > e; else, fl = false(N,1); end
     thu = th; thu(fl) = tt(fl); lu = l; lu(fl) = 0;
-    A(:,r) = reorderedSchedule(thu, tt, e, lu, sMin);
+    A(:,r) = reorderedSchedule(thu, tt, e, lu, sMin, om);
     J(r) = sum((A(:,r) - tau).^2);
     saved = S.sysCost(trial, col.(c), strcmp(S.behaviorNames, rows{r,1}));
     assert(abs(J(r) - saved) < 1e-6, 'lane %d does not match the saved cost', r);
@@ -93,16 +96,16 @@ for i = 1:N
     text(ax, tau(i), yTop + 0.32, sprintf('$\\tau_%d$', i), 'HorizontalAlignment', 'center', 'FontSize', 12, 'Color', vc(i,:));
     plot(ax, tau(i)*[1 1], [yTop ys(end)], '--', 'Color', [vc(i,:) 0.6], 'LineWidth', 0.8);
 end
-rep = {dMal.nr, 0.55, '$\\hat\\tau_{%d}^{\\rm NR}$'; dMal.rb, 0.95, ['$\\hat\\tau_{%d}^{\\rm ' robTags{robIdx} '}$']};
+rep = {dMal.nr, 0.45, '$\\hat\\tau_{%d}^{\\rm NR}$'; dMal.rb, 1.25, ['$\\hat\\tau_{%d}^{\\rm ' robTags{robIdx} '}$']};
 for q = 1:2
     for k = 1:numel(M)
-        i = M(k); x = tau(i) + rep{q,1}(k);
+        i = M(k); x = tau(i) + rep{q,1}(k); yq = rep{q,2} + (k-1)*0.33;   % stagger so close reports do not overlap
         if abs(rep{q,1}(k)) < 1e-9, continue, end
         plot(ax, x, yTop, 'd', 'MarkerFaceColor', 'w', 'MarkerEdgeColor', vc(i,:), 'MarkerSize', 10, 'LineWidth', 1.3);
-        plot(ax, [tau(i) x], yTop + rep{q,2}*[1 1], '-', 'Color', vc(i,:), 'LineWidth', 1);   % arrow tau -> tauHat
+        plot(ax, [tau(i) x], yTop + yq*[1 1], '-', 'Color', vc(i,:), 'LineWidth', 1);   % arrow tau -> tauHat
         if x > tau(i), head = '>'; else, head = '<'; end
-        plot(ax, x, yTop + rep{q,2}, head, 'MarkerFaceColor', vc(i,:), 'MarkerEdgeColor', vc(i,:), 'MarkerSize', 4);
-        text(ax, x, yTop + rep{q,2} + 0.18, sprintf(rep{q,3}, i), 'HorizontalAlignment', 'center', 'FontSize', 10, 'Color', vc(i,:));
+        plot(ax, x, yTop + yq, head, 'MarkerFaceColor', vc(i,:), 'MarkerEdgeColor', vc(i,:), 'MarkerSize', 4);
+        text(ax, x, yTop + yq + 0.18, sprintf(rep{q,3}, i), 'HorizontalAlignment', 'center', 'FontSize', 10, 'Color', vc(i,:));
     end
 end
 % radar estimates frontmost: white halo under a colored cross
@@ -133,7 +136,7 @@ for k = 1:size(refs,1)
     plot(ax, (xL+L)*[1 1], yk + [-0.08 0.08], '-k', 'LineWidth', 1.2);
     text(ax, xL + L + 0.15, yk, refs{k,2}, 'FontSize', 10);
 end
-xlim(ax, [xL - 0.1, xR + 1.6]); ylim(ax, [yRef - 0.85, yTop + 1.3]);
+xlim(ax, [xL - 0.1, xR + 1.6]); ylim(ax, [yRef - 0.85, yTop + 2.0]);
 
 exportgraphics(fig, fullfile(outDir, [outName{robIdx} '.png']), 'Resolution', 300);
 exportgraphics(fig, fullfile(outDir, [outName{robIdx} '.pdf']), 'ContentType', 'vector');

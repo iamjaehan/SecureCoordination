@@ -20,8 +20,9 @@
 %
 %   Exception handling: a report with |tauHat_i - tauTilde_i| > eps_i is
 %   flagged as inconsistent with surveillance and switched off (the vehicle
-%   is ordered and scheduled on tauTilde_i, lambda_i = 0). Liars do not
-%   know xi, so a lie within |delta_i| <= eps_i can still be caught; with
+%   is ordered and scheduled on tauTilde_i, lambda_i = 0). Liars know
+%   tauTilde (hence xi) but ignore the check, so a lie within
+%   |delta_i| <= eps_i can still be caught; with
 %   Gaussian xi a truthful report is flagged ~1% of the time. The liars'
 %   choices themselves are unchanged (computed without the check). Not
 %   applied to the non-robust coordinator (detectNonRobust = false).
@@ -34,8 +35,18 @@
 %   Outputs (in for_paper/nrWithoutRadar or nrWithRadar, by detectNonRobust):
 %   noisyBoxplot.{png,pdf}, noisyScatter.{png,pdf}; results in
 %   monteCarloScenarioNoisyResults.mat or monteCarloScenarioNoisyNRscreenResults.mat. The original files are untouched.
+%
+%   orderMode: 'sorted' (landing order = sorted reports, separation between
+%   consecutive vehicles; the original experiment) or 'optimal' (order is
+%   optimized too, separation between ALL pairs; optimalOrderSchedule.m).
+%   'optimal' writes to *OrderOpt* result files / figure folders.
+%   orderMode and nTrials can be set in the workspace before running, e.g.
+%       orderMode = 'optimal'; nTrials = 200; runMonteCarloScenarioNoisy
+%   (trial k uses the same draws for any nTrials >= k).
 
-clear; clc;
+clearvars -except orderMode nTrials; clc;
+if ~exist('orderMode', 'var'), orderMode = 'sorted'; end
+if ~exist('nTrials', 'var'),   nTrials = 1000; end
 here   = fileparts(mfilename('fullpath'));
 outDir = fullfile(here, 'for_paper');
 if ~exist(outDir, 'dir'), mkdir(outDir); end
@@ -63,13 +74,15 @@ nBeh = numel(behaviorNames);
 tauLow = 0; tauHigh = 10;
 epsLow = 0.25; epsHigh = 1.25;
 nGrid  = 15;
-nTrials = 1000;
 z99 = 2.5758;                          % eps = 99% interval -> sigma = eps / z99
 detectNonRobust = false;               % false: non-robust uses no radar screening; true: radar screening for every coordinator
 if detectNonRobust
     figSub = 'nrWithRadar';    resultsName = 'monteCarloScenarioNoisyNRscreenResults.mat';
 else
     figSub = 'nrWithoutRadar'; resultsName = 'monteCarloScenarioNoisyResults.mat';
+end
+if strcmp(orderMode, 'optimal')
+    figSub = [figSub 'OrderOpt']; resultsName = strrep(resultsName, 'Results.mat', 'OrderOptResults.mat');
 end
 if ~exist(fullfile(outDir, figSub), 'dir'), mkdir(fullfile(outDir, figSub)); end
 
@@ -105,8 +118,8 @@ for trial = 1:nTrials
 
     for ci = 1:nCoord
         lambda = lambdas{ci};
-        deltaWorst = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid);
-        deltaSelf = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid);
+        deltaWorst = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode);
+        deltaSelf = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode);
 
         for bi = 1:nBeh
             switch behaviorNames{bi}
@@ -131,7 +144,7 @@ for trial = 1:nTrials
             nFalseAlarm(trial, ci, bi) = nnz(flagged & ~lied);
             tauHatUsed = tauHat;  tauHatUsed(flagged) = tauTilde(flagged);
             lambdaUsed = lambda;  lambdaUsed(flagged) = 0;
-            a = reorderedSchedule(tauHatUsed, tauTilde, epsVec, lambdaUsed, sMin);
+            a = reorderedSchedule(tauHatUsed, tauTilde, epsVec, lambdaUsed, sMin, orderMode);
             sysCost(trial, ci, bi) = trueCost(a, tau);
             ownCost(trial, ci, bi) = mean((a(M) - tau(M)).^2);
             vehCost(:, trial, ci, bi) = (a - tau).^2;
@@ -146,7 +159,7 @@ fprintf('Total time: %.1f sec\n', toc(t0));
 fprintf('xi outside +-eps: %d of %d draws (%.2f%%, expected ~1%%)\n', outside, N*nTrials, 100*outside/(N*nTrials));
 
 save(fullfile(here, resultsName), ...
-    'sysCost', 'ownCost', 'vehCost', 'nCaught', 'nLied', 'nFalseAlarm', 'detectNonRobust', 'ratio', 'epsAll', 'tauAll', 'coordNames', 'behaviorNames', 'lambdas', 'M', 'sMin', ...
+    'sysCost', 'ownCost', 'vehCost', 'nCaught', 'nLied', 'nFalseAlarm', 'detectNonRobust', 'orderMode', 'ratio', 'epsAll', 'tauAll', 'coordNames', 'behaviorNames', 'lambdas', 'M', 'sMin', ...
     'tauLow', 'tauHigh', 'epsLow', 'epsHigh', 'nTrials', 'nGrid', 'z99');
 
 % ---- paired table: noisy surveillance vs. the original (tauTilde = tau) ----
@@ -160,7 +173,7 @@ for bi = 1:nBeh
         if ci == oracleIdx
             extra = sprintf('oracle better %d, worse %d', sum(o < n - 1e-6), sum(o > n + 1e-6));
         end
-        if isempty(bOrig), so = NaN; else, so = mean(orig.sysCost(:,ci,bOrig)); end
+        if isempty(bOrig), so = NaN; else, so = mean(orig.sysCost(1:nTrials,ci,bOrig)); end
         fprintf('%-28s %-16s %10.3f %10.3f %10.3f | %s\n', baseNames{ci}, behaviorNames{bi}, ...
             mean(sysCost(:,ci,bi)), so, mean(ownCost(:,ci,bi)), extra);
     end

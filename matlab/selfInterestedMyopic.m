@@ -1,4 +1,4 @@
-function delta = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid)
+function delta = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode)
 %SELFINTERESTEDMYOPIC Self-interested misreporting as a MYOPIC best
 %   response: each vehicle i in M picks
 %
@@ -15,13 +15,14 @@ function delta = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nG
 %   a vehicle with nothing to gain stays truthful), then fminbnd within one
 %   grid cell.
 
+if nargin < 8, orderMode = 'sorted'; end   % passed to reorderedSchedule
 tau = tau(:); tauTilde = tauTilde(:); epsVec = epsVec(:); M = M(:);
 nM = numel(M);
 delta = zeros(nM,1);
 
     function c = ownCost(k, dk)
         tauHat = tau; tauHat(M(k)) = tau(M(k)) + dk;     % others truthful
-        a = reorderedSchedule(tauHat, tauTilde, epsVec, lambda, sMin);
+        a = reorderedSchedule(tauHat, tauTilde, epsVec, lambda, sMin, orderMode);
         c = (a(M(k)) - tau(M(k)))^2;
     end
 

@@ -2,6 +2,8 @@
 
 This file specifies the Monte Carlo experiment behind `matlab/for_paper/nrWithoutRadar/noisyBoxplot` and `noisyScatter` (the same figures with radar screening for every coordinator, `detectNonRobust = true`, are in `matlab/for_paper/nrWithRadar/`) precisely enough to reimplement it from scratch. The reference implementation is `matlab/runMonteCarloScenarioNoisy.m`; the figures are redrawn from its saved results by `matlab/plotPaperFigures.m`.
 
+A variant in which the landing order is optimized as well, with the separation imposed between all pairs, is specified in Section 2.5b; its figures are in `matlab/for_paper/nrWithoutRadarOrderOpt/`. Everything else (scenarios, surveillance, detection, behaviors, coordinators, random streams) is identical.
+
 ## 1. Notation
 
 | Symbol | Meaning |
@@ -76,6 +78,33 @@ $$
 
 The code solves this with `quadprog` in the sorted order and maps the result back to the original indices.
 
+### 2.5b Variant: optimized landing order (`orderMode = 'optimal'`)
+
+The order is no longer taken from the reports. The same objective is minimized with the separation imposed between **all pairs**:
+
+$$
+a = \arg\min_{a}\ \sum_{i=1}^{N} \Big[ \lambda_i (a_i - \hat\tau_i)^2 + (1-\lambda_i)\big(|a_i - \tilde\tau_i| + \varepsilon\big)^2 \Big]
+\quad \text{s.t.} \quad |a_i - a_j| \ge s_{\min}\ \ \forall i \ne j .
+$$
+
+The feasible set is a union of $N!$ convex sets, one per order $\pi$, so the problem is solved exactly as the minimum over orders of the fixed-order QP of Section 2.5. Detection (Section 2.4) is applied before, as in the main rule.
+
+**Exact pruning of orders.** Each vehicle's cost can be written as
+
+$$
+(a_i - c_i)^2 + 2 w_i |a_i - \tilde\tau_i| + \text{const}, \qquad
+c_i = \lambda_i \hat\tau_i + (1-\lambda_i)\tilde\tau_i, \quad w_i = (1-\lambda_i)\varepsilon .
+$$
+
+Suppose $i$ lands before $j$ ($a_i < a_j$) and $c_i - c_j > w_i + w_j$. Swapping their two landing times keeps every pairwise separation. The quadratic parts change by $2(a_j - a_i)(c_j - c_i)$ and the absolute-value parts by at most $2(w_i + w_j)(a_j - a_i)$, so the total change is negative. Such an order is never optimal, so $j$ must precede $i$. Only orders consistent with these forced precedences are solved; the minimum is unchanged.
+
+Consequences:
+- For `Non-robust` ($\lambda = 1$, all $w_i = 0$) the only remaining order is the one sorted by $\hat\tau$, so this coordinator is identical to the main rule.
+- For `Oracle`, vehicles in $\mathcal M$ ($\lambda_i = 0$) are placed by $\tilde\tau_i$ in both position and order, so their reports have no effect on the schedule.
+- On the experiment's scenarios, 2.4 (`Oracle`), 2.9 (`Imprecise-0.3`) and 3.3 (`Imprecise-0.6`) orders remain on average, out of 120. The pruned and full enumerations were checked to give the same optimum on 2000 random instances with arbitrary $\lambda \in [0,1]$.
+
+Ties between orders keep the order sorted by $c$.
+
 ### 2.6 Evaluation (always against the true $\tau$)
 
 $$
@@ -85,7 +114,7 @@ $$
 
 ## 3. Behaviors of the vehicles in $\mathcal M$
 
-Here $a(\delta)$ denotes the schedule of Section 2.5 (including the detection step of Section 2.4 only where noted) when $\hat\tau_{\mathcal M} = \tau_{\mathcal M} + \delta$.
+Here $a(\delta)$ denotes the schedule of Section 2.5, or of Section 2.5b in the variant (including the detection step of Section 2.4 only where noted) when $\hat\tau_{\mathcal M} = \tau_{\mathcal M} + \delta$.
 
 | Behavior | Definition |
 |---|---|
@@ -120,15 +149,15 @@ The malicious $\delta$ and the self-interested $\delta$ are recomputed for each 
   - The main stream (`rng(42)`) draws, per trial, $\tau$ (5 values), then $\varepsilon$, then the random-behavior $\delta$ (2 values).
   - $\xi$ comes from a separate stream (`mt19937ar`, seed 2026) as an $N \times 1000$ standard-normal matrix scaled by $\sigma$.
   - With this setup, trial $k$ has the same scenario as trial $k$ of the noise-free run (`runMonteCarloScenario.m`).
-- Normalized system cost (box plot): $J_{\text{sys}}(\text{coordinator}) / J_{\text{sys}}(\texttt{Oracle})$ for the same trial and behavior. Trials with oracle cost $\le 10^{-6}$ are dropped (none occurred).
-- Scatter plot: $J_{\text{sys}}$ against $\mathrm{var}(\tau)/\varepsilon$, using MATLAB's `var`, which normalizes by $N-1$.
+- Normalized system cost (box plot): $J_{\text{sys}}(\text{coordinator}) / J_{\text{sys}}(\texttt{Non-robust})$ for the same trial and behavior (`st.baseIdx = 4` in `plotPaperFigures.m`). Trials with baseline cost $\le 10^{-6}$ are dropped (none occurred).
+- Scatter plot: $J_{\text{sys}}$ against $\mathrm{std}(\tau)/\varepsilon$, using MATLAB's `std`, which normalizes by $N-1$.
 - Also recorded: $J_{\mathcal M}$, the number of lies flagged, and the number of truthful reports flagged.
 
 ## 6. Modeling assumptions to state in the paper
 
 1. **99% guarantee.** The rule hedges against $|\tau_i - \tilde\tau_i| \le \varepsilon$, while the Gaussian error leaves this interval with probability 0.01.
 2. **Detection-unaware liars.** Liars use $\tilde\tau$ to evaluate outcomes but do not avoid detection. A detection-aware liar would be stronger.
-3. **Order from reports.** The landing order comes from the (accepted) reports. The robust rule limits where a vehicle is placed within its slot, but an accepted misreport can still change the order.
+3. **Order from reports (main rule only).** In the main rule the landing order comes from the (accepted) reports. The robust rule limits where a vehicle is placed within its slot, but an accepted misreport can still change the order. The variant of Section 2.5b removes this by optimizing the order as well.
 4. **Symmetric cost.** $(a_i - \tau_i)^2$ penalizes early and late assignment equally.
 5. **Full compliance.** Vehicles land exactly at the assigned $a_i$.
 
@@ -150,12 +179,13 @@ The malicious $\delta$ and the self-interested $\delta$ are recomputed for each 
 
 | Piece | File |
 |---|---|
-| Experiment driver | `matlab/runMonteCarloScenarioNoisy.m` |
+| Experiment driver | `matlab/runMonteCarloScenarioNoisy.m` (`orderMode = 'sorted'` or `'optimal'`) |
 | Rule $S_\lambda$: ordering + QP | `matlab/reorderedSchedule.m`, `matlab/solveSchedule.m` |
+| Optimized order (Section 2.5b) | `matlab/optimalOrderSchedule.m` |
 | Malicious search | `matlab/worstCaseOrderedDeltaNoisy.m` |
 | Self-interested (myopic) | `matlab/selfInterestedMyopic.m` |
 | $J_{\text{sys}}$ | `matlab/trueCost.m` |
 | Paper figures | `matlab/plotPaperFigures.m` → `matlab/for_paper/` |
-| Saved results | `matlab/monteCarloScenarioNoisyResults.mat` |
+| Saved results | `matlab/monteCarloScenarioNoisyResults.mat`; variant: `matlab/monteCarloScenarioNoisyOrderOptResults.mat` |
 
 Not used by this experiment but kept for reference: `matlab/selfInterestedNash.m` (sequential best-response dynamics) and `matlab/selfInterestedLearning.m` (damped learning rule). In a 50-scenario check, both reached the same equilibria whenever best-response dynamics converged, and neither converged in the remaining roughly 10% of scenarios.

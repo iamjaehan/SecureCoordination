@@ -1,4 +1,4 @@
-function [a, order] = reorderedSchedule(tauHat, tauTilde, epsVec, lambda, sMin)
+function [a, order] = reorderedSchedule(tauHat, tauTilde, epsVec, lambda, sMin, orderMode)
 %REORDEREDSCHEDULE Determine the landing order by sorting the reported
 %   arrival times (tauHat) ascending, solve the fixed-order robust QP
 %   (solveSchedule.m) in that order, then map the result back to the
@@ -10,6 +10,16 @@ function [a, order] = reorderedSchedule(tauHat, tauTilde, epsVec, lambda, sMin)
 %   vehicles), for both the robust and non-robust coordinator. What
 %   differs is the lambda used inside solveSchedule, which controls how
 %   much the resulting assigned time actually reflects that report.
+%
+%   orderMode (optional): 'sorted' (default, the behavior above) or
+%   'optimal': the order is optimized as well, with the separation imposed
+%   between ALL pairs (optimalOrderSchedule.m).
+
+if nargin < 6, orderMode = 'sorted'; end
+if strcmp(orderMode, 'optimal')
+    [a, order] = optimalOrderSchedule(tauHat, tauTilde, epsVec, lambda, sMin);
+    return
+end
 
 N = numel(tauHat);
 tauHat   = tauHat(:);

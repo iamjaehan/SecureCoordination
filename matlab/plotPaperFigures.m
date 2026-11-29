@@ -20,8 +20,11 @@
 %   (plotScatterNormalized is kept below for the normalized variant.)
 %
 %   Style knobs are collected in the struct `st` below.
+%
+%   To redraw only some result files, set jobFilter first, e.g.
+%       jobFilter = 'OrderOpt'; plotPaperFigures
 
-clear; clc;
+clearvars -except jobFilter; clc;
 here   = fileparts(mfilename('fullpath'));
 outDir = fullfile(here, 'for_paper');
 if ~exist(outDir, 'dir'), mkdir(outDir); end
@@ -48,10 +51,12 @@ set(groot, 'defaultLegendInterpreter', 'latex');
 jobs = {
     'monteCarloScenarioNoisyResults.mat',         'nrWithoutRadar/noisyBoxplot', 'nrWithoutRadar/noisyScatter'   % non-robust uses no radar screening
     'monteCarloScenarioNoisyNRscreenResults.mat', 'nrWithRadar/noisyBoxplot',    'nrWithRadar/noisyScatter'      % radar screening for every coordinator
+    'monteCarloScenarioNoisyOrderOptResults.mat', 'nrWithoutRadarOrderOpt/noisyBoxplot', 'nrWithoutRadarOrderOpt/noisyScatter'   % landing order optimized, all-pairs separation
     'monteCarloScenarioResults.mat',         'exactBoxplot',    ''
     'monteCarloScenarioEpsAllocResults.mat', 'epsAllocBoxplot', 'epsAllocScatter'
     };
 
+if exist('jobFilter', 'var'), jobs = jobs(contains(jobs(:,1), jobFilter), :); end
 rng(0);   % jitter only
 for j = 1:size(jobs,1)
     f = fullfile(here, jobs{j,1});
