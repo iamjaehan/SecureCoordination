@@ -9,10 +9,10 @@
 %              for each (behavior, coordinator) pair listed in `rows`.
 %   All numbers are recomputed from the trial's random draws exactly as in
 %   runMonteCarloScenarioNoisy.m (and checked against the saved costs).
-%   Output: for_paper/nrWithRadar (or nrWithoutRadar)/edgeCase<trial>_<coordinator>.{png,pdf}. Meant as an exact-number
+%   Output: for_paper/<figFolder>/edgeCase.{png,pdf} (outName overrides the name). Meant as an exact-number
 %   draft to be restyled by hand.
 
-clearvars -except trial robIdx resultsFile; clc;
+clearvars -except trial robIdx resultsFile outName; clc;
 if ~exist('trial', 'var'), trial = 596; end   % trial used in the paper
 if ~exist('robIdx', 'var'), robIdx = 2; end
 if ~exist('resultsFile', 'var')   % paper setting: non-robust uses no radar screening
@@ -21,20 +21,20 @@ end
 % robIdx: robust coordinator, 1 = full confidence, 2 = imprecise-0.3, 3 = imprecise-0.6
 robNames = {'full confidence', 'imprecise-0.3', 'imprecise-0.6'};
 robTags  = {'FC', 'IP3', 'IP6'};
-outName  = {sprintf('edgeCase%d_FC', trial), sprintf('edgeCase%d_Imp03', trial), sprintf('edgeCase%d_Imp06', trial)};
-rows = {   % behavior, coordinator ('rb' = robust coordinator above, 'nr' = non-robust), lane label
-    'malicious', 'nr', 'Malicious reporting, non-robust'
-    'malicious', 'rb', ['Malicious reporting, ' robNames{robIdx}]
-    'honest',    'rb', ['Truthful reporting, ' robNames{robIdx}]
-    'honest',    'nr', 'Truthful reporting, non-robust'
+if ~exist('outName', 'var'), outName = 'edgeCase'; end   % output file name (set before running to keep several)
+rows = {   % behavior, coordinator ('rb' = robust coordinator above, 'nr' = non-robust), lane label (2 lines)
+    'malicious', 'nr', {'Malicious reporting,', 'non-robust'}
+    'malicious', 'rb', {'Malicious reporting,', robNames{robIdx}}
+    'honest',    'rb', {'Truthful reporting,', robNames{robIdx}}
+    'honest',    'nr', {'Truthful reporting,', 'non-robust'}
     };
 
 here   = fileparts(mfilename('fullpath'));
 
 S = load(fullfile(here, resultsFile));
-if S.detectNonRobust, sub = 'nrWithRadar'; else, sub = 'nrWithoutRadar'; end
 if isfield(S, 'orderMode'), om = S.orderMode; else, om = 'sorted'; end   % landing-order rule of the run
-if strcmp(om, 'optimal'), sub = [sub 'OrderOpt']; end
+sa = isfield(S, 'screenAware') && S.screenAware;                         % screening-aware liars
+sub = figFolder(S.detectNonRobust, om, sa);
 outDir = fullfile(here, 'for_paper', sub);
 if ~exist(outDir, 'dir'), mkdir(outDir); end
 N = 5; M = S.M; sMin = S.sMin; nGrid = S.nGrid;
@@ -46,8 +46,8 @@ lam.rb = S.lambdas{robIdx}; lam.nr = S.lambdas{4};
 col.rb = robIdx; col.nr = 4;
 
 % ---- compute every lane ----
-dMal.rb = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.rb, M, nGrid, om);
-dMal.nr = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.nr, M, nGrid, om);
+dMal.rb = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.rb, M, nGrid, om, reportBounds(tau, tt, e, M, sa && (any(lam.rb < 1) || S.detectNonRobust)));
+dMal.nr = worstCaseOrderedDeltaNoisy(tau, tt, e, sMin, lam.nr, M, nGrid, om, reportBounds(tau, tt, e, M, sa && (any(lam.nr < 1) || S.detectNonRobust)));
 nR = size(rows,1); A = zeros(N, nR); J = zeros(1, nR);
 for r = 1:nR
     c = rows{r,2}; l = lam.(c);
@@ -68,52 +68,58 @@ fprintf('%-34s %s\n', 'tau', sprintf('%8.3f', tau));
 fprintf('%-34s %s\n', 'tauTilde', sprintf('%8.3f', tt));
 fprintf('%-34s %s\n', 'tauHat (malicious vs non-robust)', sprintf('%8.3f', tau + accumarray(M, dMal.nr, [N 1])));
 fprintf('%-34s %s\n', ['tauHat (malicious vs ' robNames{robIdx} ')'], sprintf('%8.3f', tau + accumarray(M, dMal.rb, [N 1])));
-for r = 1:nR, fprintf('%-34s %s   J = %.3f\n', ['a: ' rows{r,3}], sprintf('%8.3f', A(:,r)), J(r)); end
+for r = 1:nR, fprintf('%-34s %s   J = %.3f\n', ['a: ' strjoin(rows{r,3}, ' ')], sprintf('%8.3f', A(:,r)), J(r)); end
 
 % ---- draw ----
 set(groot, 'defaultTextInterpreter', 'latex', 'defaultAxesTickLabelInterpreter', 'latex');
 vc = [0.47 0.67 0.19; 0.11 0.53 0.62; 0.80 0.25 0.27; 0.93 0.45 0.13; 0.49 0.18 0.56];  % vehicle colors
 xL = floor(min([tau; tt - ep; A(:)]) - 1.2); xR = ceil(max([tau; tt + ep; A(:)]) + 1.2);
-yTop = 0; ys = -(1:nR) * 1.25 - 0.4;                    % lane heights
-fig = figure('Units', 'inches', 'Position', [1 1 9 2.0 + 1.05*(nR+1)], 'Color', 'w');
-ax = axes(fig, 'Position', [0.27 0.04 0.70 0.90]); hold(ax, 'on'); axis(ax, 'off');
+yTop = 0; ys = -(1:nR) * 1.0;                           % lane heights
+yLo = ys(end) - 0.7; yHi = yTop + 1.2;
+figW = 7.5; figH = 0.79 * (yHi - yLo);
+fig = figure('Units', 'inches', 'Position', [1 1 figW figH], 'Color', 'w');
+axPos = [0.20 0.02 0.78 0.96];
+ax = axes(fig, 'Position', axPos); hold(ax, 'on'); axis(ax, 'off');
+xlim(ax, [xL - 0.1, xR + 1.6]); ylim(ax, [yLo, yHi]);
+% data units per point, to draw marker-sized diamonds as patches
+ptPerX = figW*72*axPos(3) / diff(xlim(ax)); ptPerY = figH*72*axPos(4) / diff(ylim(ax));
 lanes = [yTop, ys];
-labels = [{'Arrival information'}, rows(:,3)'];
+labels = [{{'Arrival', 'information'}}, rows(:,3)'];
+xFigLeft = (xL - 0.1) - axPos(1)*figW*72/ptPerX;   % data x of the figure's left edge
+xLab = (xFigLeft + xL - 0.3) / 2;                   % center of the label column
 for k = 1:numel(lanes)
     plot(ax, [xL xR], lanes(k)*[1 1], ':k', 'LineWidth', 1.1);
     plot(ax, xR, lanes(k), '>k', 'MarkerFaceColor', 'k', 'MarkerSize', 4);
-    text(ax, xL - 0.3, lanes(k), labels{k}, 'HorizontalAlignment', 'right', 'FontSize', 11, 'FontWeight', 'bold');
+    text(ax, xLab, lanes(k), cellfun(@(t) ['\textbf{' t '}'], labels{k}, 'UniformOutput', false), ...
+        'HorizontalAlignment', 'center', 'FontSize', 11);
 end
 text(ax, xR + 0.2, yTop, 'Time', 'FontSize', 10);
 
-% top lane: reporting range tau_i + U (U = [-eps, eps]), tauTilde, tau, malicious reports
+% top lane: screening band tauTilde_i + U (U = [-eps, eps]; reports inside pass the radar check), tauTilde, tau, malicious reports
 for i = 1:N
-    patch(ax, tau(i) + ep*[-1 1 1 -1], yTop + [-0.13 -0.13 0.13 0.13], vc(i,:), ...
+    patch(ax, tt(i) + ep*[-1 1 1 -1], yTop + [-0.13 -0.13 0.13 0.13], vc(i,:), ...
         'FaceAlpha', 0.18, 'EdgeColor', vc(i,:), 'EdgeAlpha', 0.5, 'LineStyle', '--');
 end
 for i = 1:N
     plot(ax, tau(i), yTop, 'd', 'MarkerFaceColor', vc(i,:), 'MarkerEdgeColor', vc(i,:), 'MarkerSize', 10);
-    text(ax, tau(i), yTop + 0.32, sprintf('$\\tau_%d$', i), 'HorizontalAlignment', 'center', 'FontSize', 12, 'Color', vc(i,:));
+    text(ax, tau(i), yTop + 0.58, sprintf('$\\tau_%d$', i), 'HorizontalAlignment', 'center', 'FontSize', 12, 'Color', vc(i,:));
     plot(ax, tau(i)*[1 1], [yTop ys(end)], '--', 'Color', [vc(i,:) 0.6], 'LineWidth', 0.8);
 end
-rep = {dMal.nr, 0.45, '$\\hat\\tau_{%d}^{\\rm NR}$'; dMal.rb, 1.25, ['$\\hat\\tau_{%d}^{\\rm ' robTags{robIdx} '}$']};
+rep = {dMal.nr; dMal.rb};   % malicious reports: hatched = vs non-robust, open = vs robust coordinator
 for q = 1:2
     for k = 1:numel(M)
-        i = M(k); x = tau(i) + rep{q,1}(k); yq = rep{q,2} + (k-1)*0.33;   % stagger so close reports do not overlap
+        i = M(k); x = tau(i) + rep{q,1}(k);
         if abs(rep{q,1}(k)) < 1e-9, continue, end
-        plot(ax, x, yTop, 'd', 'MarkerFaceColor', 'w', 'MarkerEdgeColor', vc(i,:), 'MarkerSize', 10, 'LineWidth', 1.3);
-        plot(ax, [tau(i) x], yTop + yq*[1 1], '-', 'Color', vc(i,:), 'LineWidth', 1);   % arrow tau -> tauHat
-        if x > tau(i), head = '>'; else, head = '<'; end
-        plot(ax, x, yTop + yq, head, 'MarkerFaceColor', vc(i,:), 'MarkerEdgeColor', vc(i,:), 'MarkerSize', 4);
-        text(ax, x, yTop + yq + 0.18, sprintf(rep{q,3}, i), 'HorizontalAlignment', 'center', 'FontSize', 10, 'Color', vc(i,:));
+        % same tall diamond for both: hatched = vs non-robust, open = vs robust coordinator
+        yRep = yTop + 0.27*(3 - 2*q);   % vs non-robust just above the lane, vs robust just below
+        hatchedDiamond(ax, x, yRep, 4.8/ptPerX, 7/ptPerY, vc(i,:), q == 1);
     end
 end
 % radar estimates frontmost: white halo under a colored cross
 for i = 1:N
-    plot(ax, tt(i), yTop, 'x', 'Color', 'w', 'MarkerSize', 11, 'LineWidth', 4.5);
-    plot(ax, tt(i), yTop, 'x', 'Color', vc(i,:), 'MarkerSize', 9, 'LineWidth', 1.8);
+    plot(ax, tt(i), yTop, 'x', 'Color', 'w', 'MarkerSize', 11, 'LineWidth', 3.5);
+    plot(ax, tt(i), yTop, 'x', 'Color', vc(i,:), 'MarkerSize', 9, 'LineWidth', 1.4);
 end
-text(ax, xL + 0.1, yTop - 0.42, sprintf('$\\times$: radar estimate $\\tilde\\tau_i$; band: reporting range $\\tau_i + \\mathcal{U}$, $\\mathcal{U} = [-\\varepsilon, \\varepsilon]$ ($\\varepsilon = %.2f$)', ep), 'FontSize', 9);
 
 % assignment lanes
 for r = 1:nR
@@ -125,19 +131,20 @@ for r = 1:nR
     end
     text(ax, xR + 0.2, ys(r), sprintf('$J = %.2f$', J(r)), 'FontSize', 11);
 end
-% length references (same time scale as the lanes): eps, 2 eps, s_min
-refs = {ep, sprintf('$\\varepsilon = %.2f$', ep); 2*ep, sprintf('$2\\varepsilon = %.2f$', 2*ep); sMin, sprintf('$s_{\\min} = %g$', sMin)};
-yRef = ys(end) - 0.95;
-text(ax, xL - 0.3, yRef - 0.3, 'Length reference', 'HorizontalAlignment', 'right', 'FontSize', 11);
-for k = 1:size(refs,1)
-    yk = yRef - (k-1)*0.3; L = refs{k,1};
-    plot(ax, xL + [0 L], yk*[1 1], '-k', 'LineWidth', 1.6);
-    plot(ax, xL*[1 1], yk + [-0.08 0.08], '-k', 'LineWidth', 1.2);
-    plot(ax, (xL+L)*[1 1], yk + [-0.08 0.08], '-k', 'LineWidth', 1.2);
-    text(ax, xL + L + 0.15, yk, refs{k,2}, 'FontSize', 10);
-end
-xlim(ax, [xL - 0.1, xR + 1.6]); ylim(ax, [yRef - 0.85, yTop + 2.0]);
 
-exportgraphics(fig, fullfile(outDir, [outName{robIdx} '.png']), 'Resolution', 300);
-exportgraphics(fig, fullfile(outDir, [outName{robIdx} '.pdf']), 'ContentType', 'vector');
-fprintf('saved %s\n', fullfile(outDir, [outName{robIdx} '.{png,pdf}']));
+
+exportgraphics(fig, fullfile(outDir, [outName '.png']), 'Resolution', 300);
+exportgraphics(fig, fullfile(outDir, [outName '.pdf']), 'ContentType', 'vector');
+fprintf('saved %s\n', fullfile(outDir, [outName '.{png,pdf}']));
+
+function hatchedDiamond(ax, x, y, hx, hy, c, hatch)
+%Diamond of half-width hx / half-height hy (data units), white fill, colored
+%outline and, if hatch, diagonal hatching (lines v = u + c0 in normalized
+%coordinates, clipped exactly to |u| + |v| <= 1).
+patch(ax, x + hx*[0 1 0 -1], y + hy*[1 0 -1 0], 'w', 'EdgeColor', c, 'LineWidth', 1.3);
+if ~hatch, return, end
+for c0 = -0.66:0.33:0.66
+    u = [(-1 - c0)/2, (1 - c0)/2]; v = u + c0;
+    plot(ax, x + hx*u, y + hy*v, '-', 'Color', c, 'LineWidth', 0.8);
+end
+end

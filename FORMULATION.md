@@ -2,7 +2,7 @@
 
 This file specifies the Monte Carlo experiment behind `matlab/for_paper/nrWithoutRadar/noisyBoxplot` and `noisyScatter` (the same figures with radar screening for every coordinator, `detectNonRobust = true`, are in `matlab/for_paper/nrWithRadar/`) precisely enough to reimplement it from scratch. The reference implementation is `matlab/runMonteCarloScenarioNoisy.m`; the figures are redrawn from its saved results by `matlab/plotPaperFigures.m`.
 
-A variant in which the landing order is optimized as well, with the separation imposed between all pairs, is specified in Section 2.5b; its figures are in `matlab/for_paper/nrWithoutRadarOrderOpt/`. Everything else (scenarios, surveillance, detection, behaviors, coordinators, random streams) is identical.
+A variant in which the landing order is optimized as well, with the separation imposed between all pairs, is specified in Section 2.5b; its figures are in `matlab/for_paper/orderOpt/`. Everything else (scenarios, surveillance, detection, behaviors, coordinators, random streams) is identical.
 
 ## 1. Notation
 

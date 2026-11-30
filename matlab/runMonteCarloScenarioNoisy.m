@@ -43,10 +43,17 @@
 %   orderMode and nTrials can be set in the workspace before running, e.g.
 %       orderMode = 'optimal'; nTrials = 200; runMonteCarloScenarioNoisy
 %   (trial k uses the same draws for any nTrials >= k).
+%
+%   screenAware: false (default; liars ignore the screening check) or true:
+%   malicious and self-interested liars only choose lies that pass the
+%   check, delta_i in [xi_i - eps_i, xi_i + eps_i] intersected with |delta_i| <= eps_i
+%   (reportBounds.m), against every coordinator that screens. Random and
+%   honest reports are unchanged. true writes to *ScreenAware* files/folders.
 
-clearvars -except orderMode nTrials; clc;
+clearvars -except orderMode nTrials screenAware; clc;
 if ~exist('orderMode', 'var'), orderMode = 'sorted'; end
 if ~exist('nTrials', 'var'),   nTrials = 1000; end
+if ~exist('screenAware', 'var'), screenAware = false; end
 here   = fileparts(mfilename('fullpath'));
 outDir = fullfile(here, 'for_paper');
 if ~exist(outDir, 'dir'), mkdir(outDir); end
@@ -81,9 +88,9 @@ if detectNonRobust
 else
     figSub = 'nrWithoutRadar'; resultsName = 'monteCarloScenarioNoisyResults.mat';
 end
-if strcmp(orderMode, 'optimal')
-    figSub = [figSub 'OrderOpt']; resultsName = strrep(resultsName, 'Results.mat', 'OrderOptResults.mat');
-end
+if strcmp(orderMode, 'optimal'), resultsName = strrep(resultsName, 'Results.mat', 'OrderOptResults.mat'); end
+if screenAware, resultsName = strrep(resultsName, 'Results.mat', 'ScreenAwareResults.mat'); end
+figSub = figFolder(detectNonRobust, orderMode, screenAware);
 if ~exist(fullfile(outDir, figSub), 'dir'), mkdir(fullfile(outDir, figSub)); end
 
 xiStream = RandStream('mt19937ar', 'Seed', 2026);
@@ -118,8 +125,10 @@ for trial = 1:nTrials
 
     for ci = 1:nCoord
         lambda = lambdas{ci};
-        deltaWorst = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode);
-        deltaSelf = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode);
+        screens = any(lambda < 1) || detectNonRobust;   % does this coordinator screen?
+        dB = reportBounds(tau, tauTilde, epsVec, M, screenAware && screens);
+        deltaWorst = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode, dB);
+        deltaSelf = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode, dB);
 
         for bi = 1:nBeh
             switch behaviorNames{bi}
@@ -159,7 +168,7 @@ fprintf('Total time: %.1f sec\n', toc(t0));
 fprintf('xi outside +-eps: %d of %d draws (%.2f%%, expected ~1%%)\n', outside, N*nTrials, 100*outside/(N*nTrials));
 
 save(fullfile(here, resultsName), ...
-    'sysCost', 'ownCost', 'vehCost', 'nCaught', 'nLied', 'nFalseAlarm', 'detectNonRobust', 'orderMode', 'ratio', 'epsAll', 'tauAll', 'coordNames', 'behaviorNames', 'lambdas', 'M', 'sMin', ...
+    'sysCost', 'ownCost', 'vehCost', 'nCaught', 'nLied', 'nFalseAlarm', 'detectNonRobust', 'orderMode', 'screenAware', 'ratio', 'epsAll', 'tauAll', 'coordNames', 'behaviorNames', 'lambdas', 'M', 'sMin', ...
     'tauLow', 'tauHigh', 'epsLow', 'epsHigh', 'nTrials', 'nGrid', 'z99');
 
 % ---- paired table: noisy surveillance vs. the original (tauTilde = tau) ----

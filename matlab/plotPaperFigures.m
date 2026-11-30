@@ -10,6 +10,8 @@
 %   Sources -> outputs (for_paper/):
 %     monteCarloScenarioNoisyResults.mat         -> nrWithoutRadar/noisy{Boxplot,Scatter,Gini}
 %     monteCarloScenarioNoisyNRscreenResults.mat -> nrWithRadar/noisy{Boxplot,Scatter,Gini}
+%     monteCarloScenarioNoisyOrderOpt*Results.mat -> orderOpt*/noisy{Boxplot,DiffBoxplot,Scatter,Gini}
+%     (every noisy run also gets noisyDiffBoxplot: paired cost difference vs non-robust)
 %     monteCarloScenarioResults.mat         -> exactBoxplot
 %     monteCarloScenarioEpsAllocResults.mat -> epsAllocBoxplot, epsAllocScatter
 %
@@ -24,9 +26,10 @@
 %   To redraw only some result files, set jobFilter first, e.g.
 %       jobFilter = 'OrderOpt'; plotPaperFigures
 
-clearvars -except jobFilter; clc;
+clearvars -except jobFilter jitterMode outRoot; clc;
 here   = fileparts(mfilename('fullpath'));
 outDir = fullfile(here, 'for_paper');
+if exist('outRoot', 'var'), outDir = outRoot; end   % e.g. a preview folder
 if ~exist(outDir, 'dir'), mkdir(outDir); end
 
 st.width     = 6.5;         % in, one-column text width
@@ -43,6 +46,8 @@ st.baseIdx   = 4;           % normalize by this coordinator: 4 = Non-robust (eff
 st.dotScat   = 2;           % scatter-plot dots
 st.dotAlpha  = 0.25;
 st.boxAlpha  = 0.55;        % box face, drawn above the dots
+st.jitter    = 'density';   % per-trial spread in the difference and Gini plots: 'uniform' (strip of dots),
+                            % 'density' (dots spread by local density, violin-shaped), 'violin' (density outline, no dots)
 
 set(groot, 'defaultTextInterpreter', 'latex');
 set(groot, 'defaultAxesTickLabelInterpreter', 'latex');
@@ -51,12 +56,14 @@ set(groot, 'defaultLegendInterpreter', 'latex');
 jobs = {
     'monteCarloScenarioNoisyResults.mat',         'nrWithoutRadar/noisyBoxplot', 'nrWithoutRadar/noisyScatter'   % non-robust uses no radar screening
     'monteCarloScenarioNoisyNRscreenResults.mat', 'nrWithRadar/noisyBoxplot',    'nrWithRadar/noisyScatter'      % radar screening for every coordinator
-    'monteCarloScenarioNoisyOrderOptResults.mat', 'nrWithoutRadarOrderOpt/noisyBoxplot', 'nrWithoutRadarOrderOpt/noisyScatter'   % landing order optimized, all-pairs separation
+    'monteCarloScenarioNoisyOrderOptResults.mat', 'orderOpt/noisyBoxplot', 'orderOpt/noisyScatter'   % landing order optimized, all-pairs separation
+    'monteCarloScenarioNoisyOrderOptScreenAwareResults.mat', 'orderOptScreenAware/noisyBoxplot', 'orderOptScreenAware/noisyScatter'   % + liars stay inside the screening band
     'monteCarloScenarioResults.mat',         'exactBoxplot',    ''
     'monteCarloScenarioEpsAllocResults.mat', 'epsAllocBoxplot', 'epsAllocScatter'
     };
 
 if exist('jobFilter', 'var'), jobs = jobs(contains(jobs(:,1), jobFilter), :); end
+if exist('jitterMode', 'var'), st.jitter = jitterMode; end
 rng(0);   % jitter only
 for j = 1:size(jobs,1)
     f = fullfile(here, jobs{j,1});
@@ -82,7 +89,7 @@ for j = 1:size(jobs,1)
         shortNames{4} = '\texttt{Non-robust}~(no radar)';
         shortNames{5} = '\texttt{Non-robust}~(radar)';
         for ci = 4:5
-            names{ci} = sprintf('%s, $\\|\\Delta\\lambda\\|=%.2f$', shortNames{ci}, norm(S.lambdas{ci} - S.lambdas{1}));
+            names{ci} = sprintf('%s, $\\|\\Delta\\lambda\\|_2=%.2f$', shortNames{ci}, norm(S.lambdas{ci} - S.lambdas{1}));
         end
     end
     if startsWith(jobs{j,1}, 'monteCarloScenarioNoisy')   % noisy figures: Oracle -> Full confidence
@@ -103,6 +110,10 @@ for j = 1:size(jobs,1)
     if isfield(S, 'vehCost') && startsWith(jobs{j,1}, 'monteCarloScenarioNoisy')
         plotGiniBox(giniIndex(S.vehCost), names, S.behaviorNames, st, fullfile(outDir, strrep(jobs{j,2}, 'Boxplot', 'Gini')));
     end
+    % paired differences vs the baseline coordinator (noisy runs)
+    if startsWith(jobs{j,1}, 'monteCarloScenarioNoisy')
+        plotDiffBox(S.sysCost, names, S.behaviorNames, st, fullfile(outDir, strrep(jobs{j,2}, 'Boxplot', 'DiffBoxplot')));
+    end
     fprintf('done: %s\n', jobs{j,1});
 end
 
@@ -113,7 +124,7 @@ function [names, shortNames] = coordLabels(lambdas)
 shortNames = {'\texttt{Oracle}', '\texttt{Imprecise-0.3}', '\texttt{Imprecise-0.6}', '\texttt{Non-robust}', '\texttt{Non-robust}'};
 names = cell(1, numel(lambdas));
 for ci = 1:numel(lambdas)
-    names{ci} = sprintf('%s~($\\|\\Delta\\lambda\\|=%.2f$)', shortNames{ci}, norm(lambdas{ci} - lambdas{1}));
+    names{ci} = sprintf('%s~($\\|\\Delta\\lambda\\|_2=%.2f$)', shortNames{ci}, norm(lambdas{ci} - lambdas{1}));
 end
 shortNames = shortNames(1:numel(lambdas));
 end
@@ -217,6 +228,76 @@ exportgraphics(fig, [outBase '.pdf'], 'ContentType', 'vector');
 close(fig);
 end
 
+function plotDiffBox(sysCost, names, behaviorNames, st, outBase)
+%Paired difference J_sys(coordinator) - J_sys(baseline) per trial, same
+%scenario and behavior (linear y, 0 = baseline). The baseline is identically
+%0 and is drawn as a short colored tick. Diamond = mean difference
+%(= difference of means), red line = median. y-range from the 0.5/99.5
+%percentiles; points outside are counted. st.jitter = 'density' spreads the
+%dots by their local density (violin-shaped) instead of uniformly.
+[~, nCoord, nBeh] = size(sysCost);
+base = st.baseIdx;
+D = sysCost - sysCost(:, base, :);
+others = setdiff(1:nCoord, base);
+v = D(:, others, :); v = v(isfinite(v));
+yLo = floor(prctile(v, 0.5)); yHi = ceil(prctile(v, 99.5));
+fprintf('  %s: y in [%g, %g], %d of %d points outside\n', outBase, yLo, yHi, nnz(v < yLo | v > yHi), numel(v));
+xC = 1:nBeh; off = linspace(-0.3, 0.3, nCoord);
+bw = st.boxWidth * min(1, 4/nCoord);
+colors = lines(nCoord);
+fig = newFigure(st.width, st.hBox);
+ax = axes(fig); hold(ax, 'on'); box(ax, 'on');
+ax.FontSize = st.tick; ax.TickLabelInterpreter = 'latex';
+ax.YGrid = 'on'; ax.YMinorGrid = 'on'; ax.XGrid = 'off';
+ax.GridAlpha = 0.15; ax.MinorGridAlpha = 0.08; ax.LineWidth = 0.8;
+for xs = 1.5:1:nBeh-0.5
+    xline(ax, xs, ':', 'Color', [0.35 0.35 0.35], 'LineWidth', 0.8, 'HandleVisibility', 'off');
+end
+yline(ax, 0, '--k', 'LineWidth', 0.6, 'HandleVisibility', 'off');
+for pass = 1:4
+    for ci = 1:nCoord
+        for bi = 1:nBeh
+            x = xC(bi) + off(ci); vv = D(:, ci, bi); vv = vv(isfinite(vv));
+            switch pass
+                case 1  % dots
+                    if ci == base, continue, end
+                    drawSpread(ax, x, vv, colors(ci,:), st);
+                case 2  % boxes; the baseline (all zeros) gets a tick
+                    if ci == base
+                        plot(ax, x + [-1 1]*bw/2, [0 0], '-', 'Color', colors(ci,:), 'LineWidth', 2, 'HandleVisibility', 'off');
+                        continue
+                    end
+                    boxchart(ax, repmat(x, numel(vv), 1), vv, 'BoxFaceColor', colors(ci,:), ...
+                        'BoxEdgeColor', colors(ci,:), 'WhiskerLineColor', colors(ci,:), ...
+                        'BoxWidth', bw, 'MarkerStyle', 'none', 'LineWidth', 1.2, ...
+                        'BoxFaceAlpha', st.boxAlpha, 'HandleVisibility', 'off');
+                case 3  % mean difference
+                    plot(ax, x, mean(vv), 'd', 'MarkerSize', 3.8, 'MarkerFaceColor', 'w', ...
+                        'MarkerEdgeColor', 'k', 'LineWidth', 0.7, 'HandleVisibility', 'off');
+                case 4  % median
+                    if ci == base, continue, end
+                    plot(ax, x + [-1 1]*bw/2, median(vv)*[1 1], '-', 'Color', st.medianColor, ...
+                        'LineWidth', 1.2, 'HandleVisibility', 'off');
+            end
+        end
+    end
+end
+set(ax, 'XTick', xC, 'XTickLabel', cellfun(@behaviorLabel, behaviorNames, 'UniformOutput', false));
+xlim(ax, [0.5 nBeh+0.5]); ylim(ax, [yLo yHi]);
+baseSup = {'FC', 'IP3', 'IP6', 'NR'};
+ylabel(ax, sprintf('$J_{\\rm sys} - J_{\\rm sys}^{\\rm %s}$', baseSup{min(base, 4)}), 'FontSize', st.label);
+title(ax, 'System Cost Difference', 'FontSize', st.title);
+h = gobjects(nCoord, 1);
+for ci = 1:nCoord
+    h(ci) = patch(ax, nan, nan, colors(ci,:), 'FaceAlpha', st.boxAlpha, 'EdgeColor', colors(ci,:), 'LineWidth', 1.2);
+end
+lg = legend(ax, h, names, 'Location', 'southoutside', 'NumColumns', 2, 'FontSize', st.legend);
+lg.ItemTokenSize = [12 8];
+exportgraphics(fig, [outBase '.png'], 'Resolution', 300);
+exportgraphics(fig, [outBase '.pdf'], 'ContentType', 'vector');
+close(fig);
+end
+
 function G = giniIndex(vehCost)
 %Gini index of the per-vehicle costs C_i = (a_i - tau_i)^2, per trial,
 %coordinator and behavior:
@@ -235,6 +316,26 @@ for t = 1:nT
             end
         end
     end
+end
+end
+
+function drawSpread(ax, x, vv, c, st)
+%Per-trial values behind a box at position x, by st.jitter (see top).
+switch st.jitter
+    case 'density'
+        swarmchart(ax, repmat(x, numel(vv), 1), vv, st.dotSize, c, 'filled', ...
+            'XJitter', 'density', 'XJitterWidth', 0.18, ...
+            'MarkerFaceAlpha', st.dotAlpha, 'MarkerEdgeAlpha', st.dotAlpha, 'HandleVisibility', 'off');
+    case 'violin'
+        if numel(unique(vv)) < 3, return, end
+        yy = linspace(min(vv), max(vv), 200);
+        f = ksdensity(vv, yy);
+        hw = 0.09 * f / max(f);                       % half-width, widest point = 0.09
+        patch(ax, [x - hw, fliplr(x + hw)], [yy, fliplr(yy)], c, 'FaceAlpha', 0.25, ...
+            'EdgeColor', c, 'LineWidth', 0.6, 'HandleVisibility', 'off');
+    otherwise
+        scatter(ax, x + (rand(numel(vv),1)-0.5)*0.10, vv, st.dotSize, c, 'filled', ...
+            'MarkerFaceAlpha', st.dotAlpha, 'MarkerEdgeAlpha', st.dotAlpha, 'HandleVisibility', 'off');
 end
 end
 
@@ -259,8 +360,7 @@ for pass = 1:4
             vv = G(:,ci,bi); vv = vv(~isnan(vv));
             switch pass
                 case 1
-                    scatter(ax, x + (rand(numel(vv),1)-0.5)*0.10, vv, st.dotSize, colors(ci,:), 'filled', ...
-                        'MarkerFaceAlpha', st.dotAlpha, 'MarkerEdgeAlpha', st.dotAlpha, 'HandleVisibility', 'off');
+                    drawSpread(ax, x, vv, colors(ci,:), st);
                 case 2
                     boxchart(ax, repmat(x, numel(vv), 1), vv, 'BoxFaceColor', colors(ci,:), ...
                         'BoxEdgeColor', colors(ci,:), 'WhiskerLineColor', colors(ci,:), ...

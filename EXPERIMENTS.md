@@ -46,9 +46,9 @@ A vertiport coordinator assigns landing times from self-reported arrival times, 
 | `noisyScatter` | Raw system cost (not normalized) against $\mathrm{std}(\tau)/\varepsilon$, one panel per behavior, all four coordinators | Log x-axis; cost falls as arrivals spread out relative to the error band |
 | `exactBoxplot` | Same as `noisyBoxplot` but with exact surveillance ($\tilde\tau = \tau$), no detection | Robustness check |
 | `epsAllocBoxplot`, `epsAllocScatter` | Earlier experiment in which the coordinator also allocated $\varepsilon$ after receiving the reports | Not part of the main story (see Section 6) |
-| `nrWithoutRadarOrderOpt/noisy{Boxplot,Scatter,Gini}` | Same as `nrWithoutRadar/`, but the landing order is optimized with all-pairs separation ([FORMULATION.md](FORMULATION.md), Section 2.5b) | See Section 4.8 |
-| `nrWithoutRadarOrderOpt/edgeCase553_Imp03` | Timeline of trial 553 under the optimized order: malicious vs. truthful reporting, `Non-robust` vs. `Imprecise-0.3`. No report is flagged by screening, so the effect comes from the robust rule alone | The attack raises the non-robust cost from 9.81 to 22.08; under `Imprecise-0.3` it moves only from 10.01 to 10.41 |
-| `nrWithoutRadarOrderOpt/edgeCase271_{FC,Imp03}` | Alternatives: trial 271 with `Full confidence` (cost 7.52 under both behaviors) or `Imprecise-0.3` (one lie flagged by screening) | |
+| `orderOpt/noisy{Boxplot,Scatter,Gini}` | Same as `nrWithoutRadar/`, but the landing order is optimized with all-pairs separation ([FORMULATION.md](FORMULATION.md), Section 2.5b) | See Section 4.8 |
+| `orderOpt/edgeCase553_Imp03` | Timeline of trial 553 under the optimized order: malicious vs. truthful reporting, `Non-robust` vs. `Imprecise-0.3`. No report is flagged by screening, so the effect comes from the robust rule alone | The attack raises the non-robust cost from 9.81 to 22.08; under `Imprecise-0.3` it moves only from 10.01 to 10.41 |
+| `orderOpt/edgeCase271_{FC,Imp03}` | Alternatives: trial 271 with `Full confidence` (cost 7.52 under both behaviors) or `Imprecise-0.3` (one lie flagged by screening) | |
 
 All figures are redrawn from saved results by `matlab/plotPaperFigures.m`. Setting `st.baseIdx = 1` there normalizes by `Oracle` instead, which measures the cost of an imprecise $\lambda$ rather than the effect of robustness.
 

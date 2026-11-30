@@ -1,4 +1,4 @@
-function [deltaBest, CBest] = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode)
+function [deltaBest, CBest] = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode, dBounds)
 %WORSTCASEORDEREDDELTANOISY Same as worstCaseOrderedDelta.m, but the
 %   coordinator sees a surveillance center tauTilde that differs from the
 %   true tau (passed in explicitly instead of tauTilde = tau).
@@ -23,6 +23,9 @@ function [deltaBest, CBest] = worstCaseOrderedDeltaNoisy(tau, tauTilde, epsVec, 
 %   polishes the grid optimum to convergence within that piece.
 
 if nargin < 8, orderMode = 'sorted'; end   % passed to reorderedSchedule
+% dBounds (optional, numel(M) x 2): admissible [lo hi] per liar (reportBounds.m);
+% default [-eps, eps]
+if nargin < 9 || isempty(dBounds), dBounds = [-epsVec(M(:)), epsVec(M(:))]; end
 tau      = tau(:);
 tauTilde = tauTilde(:);
 epsVec   = epsVec(:);
@@ -38,14 +41,16 @@ nM       = numel(M);
 % ---- stage 1: grid search over the box, to locate the right piece ----
 grids = cell(nM,1);
 for k = 1:nM
-    grids{k} = linspace(-epsVec(M(k)), epsVec(M(k)), nGrid);
+    grids{k} = linspace(dBounds(k,1), dBounds(k,2), nGrid);
+    if dBounds(k,1) <= 0 && 0 <= dBounds(k,2) && min(abs(grids{k})) > 1e-12, grids{k} = sort([grids{k} 0]); end   % include delta = 0
 end
-nCombo = nGrid^nM;
+nPer = cellfun(@numel, grids);
+nCombo = prod(nPer);
 comboIdx = zeros(nCombo, nM);
 remaining = (0:nCombo-1)';
 for k = 1:nM
-    comboIdx(:,k) = mod(remaining, nGrid) + 1;
-    remaining     = floor(remaining / nGrid);
+    comboIdx(:,k) = mod(remaining, nPer(k)) + 1;
+    remaining     = floor(remaining / nPer(k));
 end
 
 CBestNeg  = inf;
@@ -64,8 +69,8 @@ end
 
 % ---- stage 2: polish with fmincon within that piece ----
 opts = optimoptions('fmincon', 'Display', 'off');
-lb = -epsVec(M);
-ub =  epsVec(M);
+lb = dBounds(:,1);
+ub = dBounds(:,2);
 try
     [deltaPolished, CnegPolished] = fmincon(@negObjective, deltaBest, [], [], [], [], lb, ub, [], opts);
     if CnegPolished <= CBestNeg

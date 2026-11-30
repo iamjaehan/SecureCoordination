@@ -1,4 +1,4 @@
-function delta = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode)
+function delta = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nGrid, orderMode, dBounds)
 %SELFINTERESTEDMYOPIC Self-interested misreporting as a MYOPIC best
 %   response: each vehicle i in M picks
 %
@@ -16,6 +16,9 @@ function delta = selfInterestedMyopic(tau, tauTilde, epsVec, sMin, lambda, M, nG
 %   grid cell.
 
 if nargin < 8, orderMode = 'sorted'; end   % passed to reorderedSchedule
+% dBounds (optional, numel(M) x 2): admissible [lo hi] per liar (reportBounds.m);
+% default [-eps, eps]. Ties still go to the smallest |d| inside [lo hi].
+if nargin < 9 || isempty(dBounds), dBounds = [-epsVec(M(:)), epsVec(M(:))]; end
 tau = tau(:); tauTilde = tauTilde(:); epsVec = epsVec(:); M = M(:);
 nM = numel(M);
 delta = zeros(nM,1);
@@ -27,8 +30,9 @@ delta = zeros(nM,1);
     end
 
 for k = 1:nM
-    e = epsVec(M(k));
-    grid = linspace(-e, e, nGrid);
+    lo0 = dBounds(k,1); hi0 = dBounds(k,2);
+    grid = linspace(lo0, hi0, nGrid);
+    if lo0 <= 0 && 0 <= hi0 && min(abs(grid)) > 1e-12, grid = sort([grid 0]); end   % truthful report always a candidate
     [~, ord] = sort(abs(grid));
     grid = grid(ord);
     cBest = inf; dBest = 0;
@@ -36,8 +40,8 @@ for k = 1:nM
         c = ownCost(k, g);
         if c < cBest - 1e-12, cBest = c; dBest = g; end
     end
-    h = 2*e/(nGrid-1);
-    lo = max(-e, dBest - h); hi = min(e, dBest + h);
+    h = (hi0 - lo0)/(nGrid-1);
+    lo = max(lo0, dBest - h); hi = min(hi0, dBest + h);
     if hi > lo
         [dP, cP] = fminbnd(@(x) ownCost(k, x), lo, hi, optimset('Display', 'off'));
         if cP < cBest - 1e-12, dBest = dP; end
